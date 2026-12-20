@@ -80,6 +80,35 @@ RUN set -eux; \
     userdel --remove ubuntu; \
     useradd --create-home --uid 1000 --user-group --shell /bin/bash agent
 
+# OpenCode's plugin dependencies, installed here so it never installs them at run time.
+# On every start OpenCode installs @opencode-ai/plugin@<its version> into
+# ~/.config/opencode in-process (npm's Arborist) unless node_modules exists there
+# and package.json/package-lock.json declare and lock it. In a fresh home that
+# install ran in every Run, stalled the start for minutes, and in some Runs ran
+# away to the memory limit (README.md, "OpenCode's plugin dependencies").
+# opencode-config/ is the lockfile OpenCode 1.19.3 itself resolves; the build
+# fails if it is not for OPENCODE_VERSION. node_modules is root-owned under
+# /opt/opencode-config; ~/.config/opencode gets the manifest, the lock and a
+# symlink to it. lux seeds a fresh home volume from the image's /home/agent;
+# /etc/skel has the same files for other homes (and the smoke test).
+COPY opencode-config/package.json opencode-config/package-lock.json /opt/opencode-config/
+RUN set -eux; \
+    want=$(jq -r '.packages["node_modules/@opencode-ai/plugin"].version' /opt/opencode-config/package-lock.json); \
+    [ "$want" = "$OPENCODE_VERSION" ] || { echo "opencode-config/ pins @opencode-ai/plugin $want, OPENCODE_VERSION is $OPENCODE_VERSION: regenerate it (README.md)" >&2; exit 1; }; \
+    cd /opt/opencode-config; \
+    npm ci --ignore-scripts --no-update-notifier --no-fund --no-audit; \
+    npm cache clean --force; \
+    rm -rf /root/.npm node_modules/.package-lock.json; \
+    chmod -R a+rX,go-w /opt/opencode-config; \
+    s=/etc/skel/.config/opencode; \
+    mkdir -p "$s"; \
+    cp package.json package-lock.json "$s/"; \
+    # OpenCode writes this .gitignore itself when it is missing; the same text.
+    printf '%s\n' node_modules package.json package-lock.json bun.lock .gitignore > "$s/.gitignore"; \
+    ln -s /opt/opencode-config/node_modules "$s/node_modules"; \
+    cp -a /etc/skel/.config /home/agent/; \
+    chown -R -h agent:agent /home/agent/.config
+
 # edge-tts, like the agents, lives outside the home: a venv under /opt/uv-tools on the
 # system Python, its entry point linked into /usr/local/bin. Wheels only (no compiler
 # toolchain for Python headers here), no cache left behind, no managed-Python download.

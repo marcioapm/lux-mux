@@ -104,4 +104,45 @@ for c in 'npm config get cache' 'uv cache dir' 'echo $XDG_CACHE_HOME'; do
 done
 npm cache verify >/dev/null 2>&1 || fail "npm cache $(npm config get cache) is not usable by $(id -un)"
 [ ! -e "$HOME/.npm" ] && [ ! -e "$HOME/.cache" ] || fail "a cache directory was created under $HOME"
+
+# OpenCode must not install its plugin dependencies at start (README.md, "OpenCode's
+# plugin dependencies"). A fresh home as lux seeds it (from the image's /home/agent,
+# the same files as /etc/skel): starting OpenCode there must take no npm-install lock
+# and write nothing into the read-only tree. The control, an empty home, must take
+# the lock (no network here, so that install fails), or this check proves nothing.
+# oc_install_started HOME: OpenCode's config load in HOME, then whether it started the install.
+oc_install_started() {
+	(cd "$1" && env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_DATA_HOME HOME="$1" \
+		timeout 30 opencode debug config --print-logs --log-level INFO >"$1/oc.out" 2>"$1/oc.log")
+	# The lock is $XDG_STATE_HOME/opencode/locks/sha1("npm-install:<dir>").lock (OpenCode 1.19.3).
+	k=$(printf 'npm-install:%s' "$1/.config/opencode" | sha1sum | cut -d' ' -f1)
+	[ -e "$1/.local/state/opencode/locks/$k.lock" ] || grep -q 'dependency install' "$1/oc.log"
+}
+oc=$(mktemp -d) || fail "mktemp -d failed"
+cp -a /etc/skel/. "$oc/" || fail "copying /etc/skel to a fresh home failed"
+c=$oc/.config/opencode
+[ "$(readlink "$c/node_modules")" = /opt/opencode-config/node_modules ] ||
+	fail "/etc/skel/.config/opencode/node_modules is not a symlink to /opt/opencode-config/node_modules"
+cmp -s "$c/package-lock.json" /opt/opencode-config/package-lock.json ||
+	fail "/etc/skel/.config/opencode/package-lock.json differs from /opt/opencode-config's"
+v=$(opencode --version 2>/dev/null)
+p=$(jq -r .version /opt/opencode-config/node_modules/@opencode-ai/plugin/package.json 2>/dev/null)
+[ "$p" = "$v" ] || fail "/opt/opencode-config has @opencode-ai/plugin '$p', want opencode's version '$v'"
+[ ! -w /opt/opencode-config/node_modules ] || fail "/opt/opencode-config/node_modules is writable by $(id -un)"
+# The image's own home, where lux seeds from; hidden when the smoke test mounts an empty home.
+if [ -e /home/agent/.config/opencode ]; then
+	[ "$(readlink /home/agent/.config/opencode/node_modules)" = /opt/opencode-config/node_modules ] ||
+		fail "/home/agent/.config/opencode/node_modules is not the symlink /etc/skel has"
+fi
+if oc_install_started "$oc"; then
+	fail "OpenCode started its plugin dependency install in a seeded home: $(grep -m1 'dependency install' "$oc/oc.log")"
+fi
+[ -L "$c/node_modules" ] || fail "OpenCode replaced ~/.config/opencode/node_modules"
+w=$(find /opt/opencode-config -newer "$c/package.json" 2>/dev/null | head -n 1)
+[ -z "$w" ] || fail "OpenCode wrote under /opt/opencode-config ($w)"
+echo "ok: opencode starts in a seeded home without installing its plugin dependencies"
+ctl=$(mktemp -d) || fail "mktemp -d failed"
+oc_install_started "$ctl" || fail "control: OpenCode in an empty home took no npm-install lock (the check above is blind)"
+echo "ok: control: opencode in an empty home starts the install"
+rm -rf "$oc" "$ctl"
 echo "smoke: PASS"
