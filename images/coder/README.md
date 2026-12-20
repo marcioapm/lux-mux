@@ -145,18 +145,14 @@ or Bun bump never reruns apt, and a Bun bump reruns nothing else:
 
 ## OpenCode's plugin dependencies
 
-OpenCode installs `@opencode-ai/plugin` into `~/.config/opencode` on every
-start unless it is already there; in a fresh home that install stalled each
-Run's start for minutes and sometimes ran to the memory limit (the default
-image's [README](../default/README.md#opencodes-plugin-dependencies)). The
-default image now preinstalls it in `/opt/opencode-config` and seeds
-`~/.config/opencode` with a lockfile and a `node_modules` symlink. The coder
-image's `BASE_IMAGE` (0.4.0) is older, so the Dockerfile repeats that step
-after `diff-guard`, from its own `opencode-config/`; the step does nothing
-when the base already has `/opt/opencode-config`. Remove it and
-`opencode-config/` when `BASE_IMAGE` moves to a default release that has it.
-The default smoke test (run first by `smoke.sh`) fails if OpenCode would
-start the install in a fresh home.
+The default image preinstalls `@opencode-ai/plugin` in `/opt/opencode-config`
+and seeds `~/.config/opencode` so OpenCode never installs it on Run start
+(see the default image's
+[README](../default/README.md#opencodes-plugin-dependencies)). Because this
+image's `BASE_IMAGE` (0.4.0) predates that change, the Dockerfile repeats the
+step after `diff-guard` using its own `opencode-config/`, skipping it when
+`/opt/opencode-config` already exists. Remove both when `BASE_IMAGE` moves to
+a default release that includes it.
 
 ## Tags and publishing
 
@@ -223,8 +219,8 @@ version). Where the container may create a user namespace it also runs
 `podman info` as a Run starts it (no `XDG_RUNTIME_DIR`), checks that
 `docker.io` is its only search registry, and runs `docker compose
 version`; elsewhere it skips those, unless `SMOKE_ENGINE=1` requires them
-(CI's second smoke step, which relaxes only seccomp and AppArmor). Every
-command's exit status is checked before its output. A third CI step, with
+(CI's third smoke step, which relaxes only seccomp and AppArmor). Every
+command's exit status is checked before its output. A fourth CI step, with
 network, installs Playwright 1.64.1's Chromium and renders a page headless.
 
 ### Nested proof
