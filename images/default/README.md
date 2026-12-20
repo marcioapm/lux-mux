@@ -216,17 +216,13 @@ with an empty home, no network and no credentials. It checks that:
 - an espeak-ng WAV is PCM and lasts at least 0.5 s;
 - a Python venv can be created and the login shell's locale loads;
 - OpenCode does not install its plugin dependencies: in a home copied from
-  `/etc/skel` (what the image's `/home/agent` holds), `opencode debug config`
-  with a throwaway no-op local plugin (so OpenCode awaits the install before
-  it exits) exits 0, takes no `npm-install` lock for `~/.config/opencode`,
-  logs no `dependency install`, and writes nothing under `/opt/opencode-config`, whose
-  `@opencode-ai/plugin` must be OpenCode's own version; as a control, in an
-  empty home it must take that lock;
+  `/etc/skel`, `opencode debug config` (with a throwaway no-op plugin, so it
+  awaits the install) exits 0, starts no install and writes nothing under
+  `/opt/opencode-config`, whose `@opencode-ai/plugin` must be OpenCode's own
+  version; as a control, an empty home must start the install;
 - with `SMOKE_IMAGE_HOME=1` (no empty home mounted), the image's
-  `/home/agent/.config/opencode` is owned by and writable for uid 1000, has
-  `node_modules` → `/opt/opencode-config/node_modules` and the same
-  `package.json` and `package-lock.json`, and OpenCode in a copy of that home
-  takes no lock either.
+  `/home/agent/.config/opencode` is owned by and writable for uid 1000, holds
+  the same seed, and OpenCode in a copy of that home installs nothing either.
 
 Each failing check prints `smoke: FAIL:` and what failed. For `linux/arm64`
 on an amd64 machine, the same commands work with QEMU binfmt installed.
