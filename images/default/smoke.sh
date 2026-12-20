@@ -19,6 +19,9 @@ ffprobe_csv() {
 	ffprobe -v error -of csv=p=0 "$@" 2>/dev/null
 }
 
+out='' seed='' oc='' ctl=''
+trap 'for d in "$out" "$seed" "$oc" "$ctl"; do [ -n "$d" ] && rm -rf "$d"; done' 0
+
 # Whether the image's own /home/agent is visible (no empty home mounted over it),
 # recorded before anything runs opencode: opencode --version creates
 # ~/.config/opencode, so a later test would see it in an empty home too.
@@ -67,7 +70,6 @@ done
 
 # Renders, offline: drawtext needs a font from fontconfig, libx264 must encode.
 out=$(mktemp -d) || fail "mktemp -d failed"
-trap 'rm -rf "$out"' 0
 ffmpeg -hide_banner -nostdin -f lavfi -i color=c=black:s=320x240:r=25:d=1 \
 	-vf drawtext=text=ok:fontcolor=white -c:v libx264 "$out/x.mp4" >/dev/null 2>&1 ||
 	fail "drawtext/libx264 render exited non-zero"
@@ -179,7 +181,6 @@ if [ "${SMOKE_IMAGE_HOME:-0}" = 1 ]; then
 	fi
 	[ "$OC_STATUS" = 0 ] || fail "opencode debug config in a copy of the image's /home/agent exited $OC_STATUS: $(tail -n 3 "$seed/oc.log")"
 	echo "ok: opencode starts in a copy of the image's /home/agent without installing its plugin dependencies"
-	rm -rf "$seed"
 fi
 if oc_install_started "$oc"; then
 	fail "OpenCode started its plugin dependency install in a seeded home: $(grep -m1 'dependency install' "$oc/oc.log")"
@@ -192,5 +193,4 @@ echo "ok: opencode starts in a seeded home without installing its plugin depende
 ctl=$(mktemp -d) || fail "mktemp -d failed"
 oc_install_started "$ctl" || fail "control: OpenCode in an empty home took no npm-install lock (the check above is blind)"
 echo "ok: control: opencode in an empty home starts the install"
-rm -rf "$oc" "$ctl"
 echo "smoke: PASS"
