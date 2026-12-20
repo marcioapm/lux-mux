@@ -19,6 +19,23 @@ ffprobe_csv() {
 	ffprobe -v error -of csv=p=0 "$@" 2>/dev/null
 }
 
+out='' seed='' oc='' ctl=''
+trap 'rm -rf "$out" "$seed" "$oc" "$ctl"' 0
+
+# Whether the image's own /home/agent is visible (no empty home mounted over it),
+# recorded before anything runs opencode: opencode --version creates
+# ~/.config/opencode, so a later test would see it in an empty home too.
+image_home=no
+[ -e /home/agent/.config/opencode ] && image_home=yes
+# Run without an empty home over /home/agent, SMOKE_IMAGE_HOME=1 requires the image's
+# own home, which lux seeds a new Run's home volume from. Copied now, before any
+# command below starts opencode in it, for the cold-start check further down.
+if [ "${SMOKE_IMAGE_HOME:-0}" = 1 ]; then
+	[ "$image_home" = yes ] || fail "SMOKE_IMAGE_HOME=1 but the image's /home/agent has no .config/opencode"
+	seed=$(mktemp -d) || fail "mktemp -d failed"
+	cp -a /home/agent/. "$seed/" || fail "copying the image's /home/agent failed"
+fi
+
 # The workload user and the home luxmux's home volume is mounted at.
 [ "$(id -un)" = agent ] || fail "workload user is $(id -un), want agent"
 [ "$(id -u)" = 1000 ] || fail "workload uid is $(id -u), want 1000"
@@ -53,7 +70,6 @@ done
 
 # Renders, offline: drawtext needs a font from fontconfig, libx264 must encode.
 out=$(mktemp -d) || fail "mktemp -d failed"
-trap 'rm -rf "$out"' 0
 ffmpeg -hide_banner -nostdin -f lavfi -i color=c=black:s=320x240:r=25:d=1 \
 	-vf drawtext=text=ok:fontcolor=white -c:v libx264 "$out/x.mp4" >/dev/null 2>&1 ||
 	fail "drawtext/libx264 render exited non-zero"
@@ -104,4 +120,72 @@ for c in 'npm config get cache' 'uv cache dir' 'echo $XDG_CACHE_HOME'; do
 done
 npm cache verify >/dev/null 2>&1 || fail "npm cache $(npm config get cache) is not usable by $(id -un)"
 [ ! -e "$HOME/.npm" ] && [ ! -e "$HOME/.cache" ] || fail "a cache directory was created under $HOME"
+
+# OpenCode must not install its plugin dependencies at start (README.md, "OpenCode's
+# plugin dependencies"). Because OpenCode starts the install in a detached fiber,
+# oc_install_started drops a throwaway no-op plugin into HOME so bootstrap awaits
+# the install before exiting (Config.waitForDependencies, OpenCode 1.19.3). An empty
+# home acts as a control and must start the install (failing offline), or the check
+# is blind. OC_STATUS records opencode's exit status.
+oc_install_started() {
+	mkdir -p "$1/.config/opencode/plugins" || fail "creating plugins dir in $1 failed"
+	echo 'export default async () => ({})' >"$1/.config/opencode/plugins/smoke-noop.js" ||
+		fail "writing the no-op plugin into $1 failed"
+	(cd "$1" && env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME HOME="$1" \
+		NPM_CONFIG_FETCH_RETRIES=0 NPM_CONFIG_FETCH_TIMEOUT=10000 \
+		timeout 60 opencode debug config --print-logs --log-level INFO >"$1/oc.out" 2>"$1/oc.log")
+	OC_STATUS=$?
+	rm -f "$1/.config/opencode/plugins/smoke-noop.js"
+	rmdir "$1/.config/opencode/plugins" 2>/dev/null
+	# The lock is $XDG_STATE_HOME/opencode/locks/sha1("npm-install:<dir>").lock, removed on
+	# release; offline the install fails and logs "background dependency install failed".
+	k=$(printf 'npm-install:%s' "$1/.config/opencode" | sha1sum | cut -d' ' -f1)
+	[ -e "$1/.local/state/opencode/locks/$k.lock" ] || grep -q 'dependency install' "$1/oc.log"
+}
+check_opencode_seed() {
+	seed_dir=$1 label=${2:-$1}
+	[ "$(readlink "$seed_dir/node_modules")" = /opt/opencode-config/node_modules ] ||
+		fail "$label/node_modules is not a symlink to /opt/opencode-config/node_modules"
+	for f in package.json package-lock.json; do
+		cmp -s "$seed_dir/$f" "/opt/opencode-config/$f" ||
+			fail "$label/$f differs from /opt/opencode-config's"
+	done
+}
+check_opencode_no_install() {
+	if oc_install_started "$1"; then
+		fail "OpenCode started its plugin dependency install in $2: $(grep -m1 'dependency install' "$1/oc.log")"
+	fi
+	[ "$OC_STATUS" = 0 ] || fail "opencode debug config in $2 exited $OC_STATUS: $(tail -n 3 "$1/oc.log")"
+}
+oc=$(mktemp -d) || fail "mktemp -d failed"
+cp -a /etc/skel/. "$oc/" || fail "copying /etc/skel to a fresh home failed"
+c=$oc/.config/opencode
+check_opencode_seed "$c" /etc/skel/.config/opencode
+v=$(opencode --version 2>/dev/null)
+p=$(jq -r .version /opt/opencode-config/node_modules/@opencode-ai/plugin/package.json 2>/dev/null)
+[ "$p" = "$v" ] || fail "/opt/opencode-config has @opencode-ai/plugin '$p', want opencode's version '$v'"
+[ ! -w /opt/opencode-config/node_modules ] || fail "/opt/opencode-config/node_modules is writable by $(id -un)"
+# The image's own home, where lux seeds from; hidden when the smoke test mounts an empty home.
+if [ "$image_home" = yes ]; then
+	for d in /home/agent/.config /home/agent/.config/opencode; do
+		[ "$(stat -c %u:%g "$d")" = 1000:1000 ] || fail "$d is owned by $(stat -c %u:%g "$d"), want 1000:1000"
+	done
+	(: >/home/agent/.config/opencode/.smoke-write) 2>/dev/null ||
+		fail "/home/agent/.config/opencode is not writable by $(id -un)"
+	rm -f /home/agent/.config/opencode/.smoke-write
+	check_opencode_seed /home/agent/.config/opencode
+	echo "ok: the image's /home/agent/.config/opencode is seeded"
+fi
+if [ "${SMOKE_IMAGE_HOME:-0}" = 1 ]; then
+	check_opencode_no_install "$seed" "a copy of the image's /home/agent"
+	echo "ok: opencode starts in a copy of the image's /home/agent without installing its plugin dependencies"
+fi
+check_opencode_no_install "$oc" "a seeded home"
+[ -L "$c/node_modules" ] || fail "OpenCode replaced ~/.config/opencode/node_modules"
+w=$(find /opt/opencode-config -newer "$c/package.json" 2>/dev/null | head -n 1)
+[ -z "$w" ] || fail "OpenCode wrote under /opt/opencode-config ($w)"
+echo "ok: opencode starts in a seeded home without installing its plugin dependencies"
+ctl=$(mktemp -d) || fail "mktemp -d failed"
+oc_install_started "$ctl" || fail "control: OpenCode in an empty home took no npm-install lock (the check above is blind)"
+echo "ok: control: opencode in an empty home starts the install"
 echo "smoke: PASS"

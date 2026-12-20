@@ -139,6 +139,20 @@ or Bun bump never reruns apt, and a Bun bump reruns nothing else:
   `ubuntu26.04` Chromium dependency table with the libraries here and
   `CHROMIUM_SONAMES` in `smoke.sh`.
 - `diff-guard.py`: copied from its source when it changes.
+- `opencode-config/`: the default image's copy, used only while `BASE_IMAGE`
+  predates OpenCode's preinstalled plugin dependencies (see below); keep it
+  identical to `../default/opencode-config/`.
+
+## OpenCode's plugin dependencies
+
+The default image preinstalls `@opencode-ai/plugin` in `/opt/opencode-config`
+and seeds `~/.config/opencode` so OpenCode never installs it on Run start
+(see the default image's
+[README](../default/README.md#opencodes-plugin-dependencies)). Because this
+image's `BASE_IMAGE` (0.4.0) predates that change, the Dockerfile repeats the
+step after `diff-guard` using its own `opencode-config/`, skipping it when
+`/opt/opencode-config` already exists. Remove both when `BASE_IMAGE` moves to
+a default release that includes it.
 
 ## Tags and publishing
 
@@ -177,9 +191,17 @@ docker run --rm --network none \
   -v "$PWD/images/default/smoke.sh:/smoke-default.sh:ro" \
   -v "$PWD/images/coder/smoke.sh:/smoke.sh:ro" \
   luxmux-coder:amd64 sh /smoke.sh
+docker run --rm --network none -e SMOKE_IMAGE_HOME=1 \
+  -v "$PWD/images/default/smoke.sh:/smoke-default.sh:ro" \
+  -v "$PWD/images/coder/smoke.sh:/smoke.sh:ro" \
+  luxmux-coder:amd64 sh /smoke.sh
 ```
 
-The smoke test runs the default image's smoke test first, then, offline: every
+The second run keeps the image's own `/home/agent`, which lux seeds a new
+Run's home volume from, and checks its OpenCode seed.
+
+The smoke test runs the default image's smoke test first (which includes the
+check that OpenCode does not install its plugin dependencies at start), then, offline: every
 added tool is on the login shell's `PATH` and the LLVM tools, cmake and ninja
 start; Go, Java, Clang and the default and extra Rust toolchains are the
 pinned versions and `JAVA_HOME` holds a JDK; `bun` is the pinned version,
@@ -197,8 +219,8 @@ version). Where the container may create a user namespace it also runs
 `podman info` as a Run starts it (no `XDG_RUNTIME_DIR`), checks that
 `docker.io` is its only search registry, and runs `docker compose
 version`; elsewhere it skips those, unless `SMOKE_ENGINE=1` requires them
-(CI's second smoke step, which relaxes only seccomp and AppArmor). Every
-command's exit status is checked before its output. A third CI step, with
+(CI's third smoke step, which relaxes only seccomp and AppArmor). Every
+command's exit status is checked before its output. A fourth CI step, with
 network, installs Playwright 1.64.1's Chromium and renders a page headless.
 
 ### Nested proof

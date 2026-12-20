@@ -72,6 +72,49 @@ espeak-ng is the offline fallback.
   engine, `fuse-overlayfs` and `newuidmap`; the [coder image](../coder/README.md)
   has them (rootless Podman), or build on this image.
 
+## OpenCode's plugin dependencies
+
+On every start OpenCode (1.19.3) installs `@opencode-ai/plugin@<its version>`
+into `~/.config/opencode`, in its own process with npm's installer, unless
+`node_modules` exists there and `package-lock.json` locks that package. No
+setting or environment variable turns this off, and `OPENCODE_CONFIG_DIR` adds
+a directory without removing `~/.config/opencode`. In a fresh home the install
+ran in every Run: it kept OpenCode's only JavaScript thread busy for minutes
+(prompts waited behind it) and, in about one cold start in five on 1 CPU,
+grew to the memory limit and the Run was OOM-killed.
+
+The image installs that dependency set at build time instead:
+
+- `opencode-config/package.json` and `package-lock.json` are exactly what
+  OpenCode's own install writes for `OPENCODE_VERSION` (all platforms' optional
+  packages; npm picks the build's). The build runs `npm ci` from them into
+  `/opt/opencode-config/node_modules`, root-owned, without install scripts, as
+  OpenCode does, and fails if the lockfile's `@opencode-ai/plugin` is not
+  `OPENCODE_VERSION`.
+- `~/.config/opencode` in the image (and in `/etc/skel`) holds
+  `package.json`, `package-lock.json`, the `.gitignore` OpenCode would write,
+  and `node_modules -> /opt/opencode-config/node_modules`. lux fills a fresh
+  home volume from the image's `/home/agent`, so a new Run starts with them
+  and OpenCode installs nothing. The directory stays writable, so OpenCode
+  still writes its own config there, and `OPENCODE_CONFIG_CONTENT`, agents and
+  modes load as before. A home restored from before this image keeps whatever
+  it has.
+- To add your own plugin dependencies, replace the symlink with a directory
+  (`rm ~/.config/opencode/node_modules`); OpenCode then installs into it as
+  upstream does.
+
+**When bumping `OPENCODE_VERSION`**, regenerate the lockfile:
+
+```sh
+cd images/default/opencode-config
+printf '{\n  "dependencies": {\n    "@opencode-ai/plugin": "<version>"\n  }\n}\n' > package.json
+rm package-lock.json && npm install --package-lock-only --ignore-scripts --save-exact
+```
+
+and check that OpenCode's install condition (`packages/core/src/npm.ts`,
+`install`) has not changed; the smoke test fails if OpenCode starts the
+install in a seeded home.
+
 ## Credentials and network
 
 The image holds no credentials or agent configuration. Pass keys as profile
@@ -140,7 +183,8 @@ Bump the `ARG`s in the Dockerfile:
   `https://nodejs.org/dist/index.json`, hashes from its `SHASUMS256.txt`.
 - `UV_VERSION` and its hashes: the release's `*.tar.gz.sha256` assets.
 - `CLAUDE_CODE_VERSION`, `OPENCODE_VERSION`, `CODEX_VERSION`:
-  `npm view <package> version`.
+  `npm view <package> version`. An `OPENCODE_VERSION` bump also regenerates
+  `opencode-config/` (see "OpenCode's plugin dependencies").
 - `EDGE_TTS_VERSION`: `info.version` in `https://pypi.org/pypi/edge-tts/json`.
 - `GH_KEYRING_SHA256` only when GitHub rotates its apt key.
 
@@ -152,7 +196,13 @@ docker run --rm --network none \
   --tmpfs /home/agent:uid=1000,gid=1000,mode=0700 \
   -v "$PWD/images/default/smoke.sh:/smoke.sh:ro" \
   luxmux-image:amd64 sh /smoke.sh
+docker run --rm --network none -e SMOKE_IMAGE_HOME=1 \
+  -v "$PWD/images/default/smoke.sh:/smoke.sh:ro" \
+  luxmux-image:amd64 sh /smoke.sh
 ```
+
+The second run keeps the image's own `/home/agent`, which lux seeds a new
+Run's home volume from.
 
 The smoke test runs as the image's `USER`, as lux does (so no `--user`),
 with an empty home, no network and no credentials. It checks that:
@@ -164,7 +214,15 @@ with an empty home, no network and no credentials. It checks that:
 - ffmpeg has `libx264` and the `drawtext`, `subtitles`, `ass` and `overlay`
   filters, and a one-second drawtext render to H.264 decodes to 25 frames;
 - an espeak-ng WAV is PCM and lasts at least 0.5 s;
-- a Python venv can be created and the login shell's locale loads.
+- a Python venv can be created and the login shell's locale loads;
+- OpenCode does not install its plugin dependencies: in a home copied from
+  `/etc/skel`, `opencode debug config` (with a throwaway no-op plugin, so it
+  awaits the install) exits 0, starts no install and writes nothing under
+  `/opt/opencode-config`, whose `@opencode-ai/plugin` must be OpenCode's own
+  version; as a control, an empty home must start the install;
+- with `SMOKE_IMAGE_HOME=1` (no empty home mounted), the image's
+  `/home/agent/.config/opencode` is owned by and writable for uid 1000, holds
+  the same seed, and OpenCode in a copy of that home installs nothing either.
 
 Each failing check prints `smoke: FAIL:` and what failed. For `linux/arm64`
 on an amd64 machine, the same commands work with QEMU binfmt installed.
