@@ -176,7 +176,7 @@ RUN set -eux; \
       cp -a /etc/skel/.config /home/agent/; \
       chown -R -h agent:agent /home/agent/.config; \
     fi; \
-    rm -rf /tmp/opencode-config /tmp/agent-cache /root/.npm /root/.cache /tmp/opencode \
+    rm -rf /tmp/opencode-config /tmp/agent-cache /root/.npm /root/.cache /tmp/opencode /tmp/node-compile-cache \
       /root/.config/opencode /root/.local/share/opencode /root/.local/state/opencode
 
 # Toolchains stay outside the home; their caches and downloads go to the

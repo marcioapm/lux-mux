@@ -98,7 +98,7 @@ RUN set -eux; \
     cd /opt/opencode-config; \
     npm ci --ignore-scripts --no-update-notifier --no-fund --no-audit; \
     npm cache clean --force; \
-    rm -rf /root/.npm node_modules/.package-lock.json; \
+    rm -rf /root/.npm /tmp/node-compile-cache node_modules/.package-lock.json; \
     chmod -R a+rX,go-w /opt/opencode-config; \
     s=/etc/skel/.config/opencode; \
     mkdir -p "$s"; \
