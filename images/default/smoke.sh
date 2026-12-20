@@ -122,20 +122,14 @@ npm cache verify >/dev/null 2>&1 || fail "npm cache $(npm config get cache) is n
 [ ! -e "$HOME/.npm" ] && [ ! -e "$HOME/.cache" ] || fail "a cache directory was created under $HOME"
 
 # OpenCode must not install its plugin dependencies at start (README.md, "OpenCode's
-# plugin dependencies"). A fresh home as lux seeds it (from the image's /home/agent,
-# the same files as /etc/skel): starting OpenCode there must take no npm-install lock
-# and write nothing into the read-only tree. The control, an empty home, must take
-# the lock (no network here, so that install fails), or this check proves nothing.
-# OpenCode starts that install in a detached fiber and a command may exit before
-# it takes the lock, so the check gives the throwaway home a no-op local plugin
-# (never in the image): with a plugin, OpenCode's bootstrap awaits the install
-# before it loads plugins (Config.waitForDependencies, OpenCode 1.19.3), so the
-# install has run, or failed offline, before opencode exits.
-# oc_install_started HOME: OpenCode's bootstrap in HOME, then whether it started the
-# install; OC_STATUS is opencode's exit status.
+# plugin dependencies"). Because OpenCode starts the install in a detached fiber,
+# oc_install_started drops a throwaway no-op plugin into HOME so bootstrap awaits
+# the install before exiting (Config.waitForDependencies, OpenCode 1.19.3). An empty
+# home acts as a control and must start the install (failing offline), or the check
+# is blind. OC_STATUS records opencode's exit status.
 oc_install_started() {
-	mkdir -p "$1/.config/opencode/plugins" &&
-		echo 'export default async () => ({})' >"$1/.config/opencode/plugins/smoke-noop.js" ||
+	mkdir -p "$1/.config/opencode/plugins" || fail "creating plugins dir in $1 failed"
+	echo 'export default async () => ({})' >"$1/.config/opencode/plugins/smoke-noop.js" ||
 		fail "writing the no-op plugin into $1 failed"
 	(cd "$1" && env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME HOME="$1" \
 		NPM_CONFIG_FETCH_RETRIES=0 NPM_CONFIG_FETCH_TIMEOUT=10000 \
@@ -148,13 +142,25 @@ oc_install_started() {
 	k=$(printf 'npm-install:%s' "$1/.config/opencode" | sha1sum | cut -d' ' -f1)
 	[ -e "$1/.local/state/opencode/locks/$k.lock" ] || grep -q 'dependency install' "$1/oc.log"
 }
+check_opencode_seed() {
+	seed_dir=$1 label=${2:-$1}
+	[ "$(readlink "$seed_dir/node_modules")" = /opt/opencode-config/node_modules ] ||
+		fail "$label/node_modules is not a symlink to /opt/opencode-config/node_modules"
+	for f in package.json package-lock.json; do
+		cmp -s "$seed_dir/$f" "/opt/opencode-config/$f" ||
+			fail "$label/$f differs from /opt/opencode-config's"
+	done
+}
+check_opencode_no_install() {
+	if oc_install_started "$1"; then
+		fail "OpenCode started its plugin dependency install in $2: $(grep -m1 'dependency install' "$1/oc.log")"
+	fi
+	[ "$OC_STATUS" = 0 ] || fail "opencode debug config in $2 exited $OC_STATUS: $(tail -n 3 "$1/oc.log")"
+}
 oc=$(mktemp -d) || fail "mktemp -d failed"
 cp -a /etc/skel/. "$oc/" || fail "copying /etc/skel to a fresh home failed"
 c=$oc/.config/opencode
-[ "$(readlink "$c/node_modules")" = /opt/opencode-config/node_modules ] ||
-	fail "/etc/skel/.config/opencode/node_modules is not a symlink to /opt/opencode-config/node_modules"
-cmp -s "$c/package-lock.json" /opt/opencode-config/package-lock.json ||
-	fail "/etc/skel/.config/opencode/package-lock.json differs from /opt/opencode-config's"
+check_opencode_seed "$c" /etc/skel/.config/opencode
 v=$(opencode --version 2>/dev/null)
 p=$(jq -r .version /opt/opencode-config/node_modules/@opencode-ai/plugin/package.json 2>/dev/null)
 [ "$p" = "$v" ] || fail "/opt/opencode-config has @opencode-ai/plugin '$p', want opencode's version '$v'"
@@ -167,25 +173,14 @@ if [ "$image_home" = yes ]; then
 	(: >/home/agent/.config/opencode/.smoke-write) 2>/dev/null ||
 		fail "/home/agent/.config/opencode is not writable by $(id -un)"
 	rm -f /home/agent/.config/opencode/.smoke-write
-	[ "$(readlink /home/agent/.config/opencode/node_modules)" = /opt/opencode-config/node_modules ] ||
-		fail "/home/agent/.config/opencode/node_modules is not a symlink to /opt/opencode-config/node_modules"
-	for f in package.json package-lock.json; do
-		cmp -s "/home/agent/.config/opencode/$f" "/opt/opencode-config/$f" ||
-			fail "/home/agent/.config/opencode/$f differs from /opt/opencode-config's"
-	done
+	check_opencode_seed /home/agent/.config/opencode
 	echo "ok: the image's /home/agent/.config/opencode is seeded"
 fi
 if [ "${SMOKE_IMAGE_HOME:-0}" = 1 ]; then
-	if oc_install_started "$seed"; then
-		fail "OpenCode started its plugin dependency install in a copy of the image's /home/agent: $(grep -m1 'dependency install' "$seed/oc.log")"
-	fi
-	[ "$OC_STATUS" = 0 ] || fail "opencode debug config in a copy of the image's /home/agent exited $OC_STATUS: $(tail -n 3 "$seed/oc.log")"
+	check_opencode_no_install "$seed" "a copy of the image's /home/agent"
 	echo "ok: opencode starts in a copy of the image's /home/agent without installing its plugin dependencies"
 fi
-if oc_install_started "$oc"; then
-	fail "OpenCode started its plugin dependency install in a seeded home: $(grep -m1 'dependency install' "$oc/oc.log")"
-fi
-[ "$OC_STATUS" = 0 ] || fail "opencode debug config in a seeded home exited $OC_STATUS: $(tail -n 3 "$oc/oc.log")"
+check_opencode_no_install "$oc" "a seeded home"
 [ -L "$c/node_modules" ] || fail "OpenCode replaced ~/.config/opencode/node_modules"
 w=$(find /opt/opencode-config -newer "$c/package.json" 2>/dev/null | head -n 1)
 [ -z "$w" ] || fail "OpenCode wrote under /opt/opencode-config ($w)"
