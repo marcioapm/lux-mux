@@ -19,6 +19,12 @@ ffprobe_csv() {
 	ffprobe -v error -of csv=p=0 "$@" 2>/dev/null
 }
 
+# Whether the image's own /home/agent is visible (no empty home mounted over it),
+# recorded before anything runs opencode: opencode --version creates
+# ~/.config/opencode, so a later test would see it in an empty home too.
+image_home=no
+[ -e /home/agent/.config/opencode ] && image_home=yes
+
 # The workload user and the home luxmux's home volume is mounted at.
 [ "$(id -un)" = agent ] || fail "workload user is $(id -un), want agent"
 [ "$(id -u)" = 1000 ] || fail "workload uid is $(id -u), want 1000"
@@ -130,7 +136,7 @@ p=$(jq -r .version /opt/opencode-config/node_modules/@opencode-ai/plugin/package
 [ "$p" = "$v" ] || fail "/opt/opencode-config has @opencode-ai/plugin '$p', want opencode's version '$v'"
 [ ! -w /opt/opencode-config/node_modules ] || fail "/opt/opencode-config/node_modules is writable by $(id -un)"
 # The image's own home, where lux seeds from; hidden when the smoke test mounts an empty home.
-if [ -e /home/agent/.config/opencode ]; then
+if [ "$image_home" = yes ]; then
 	[ "$(readlink /home/agent/.config/opencode/node_modules)" = /opt/opencode-config/node_modules ] ||
 		fail "/home/agent/.config/opencode/node_modules is not the symlink /etc/skel has"
 fi
