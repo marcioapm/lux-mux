@@ -151,6 +151,33 @@ RUN set -eux; \
 
 COPY --chmod=0755 diff-guard.py /usr/local/bin/diff-guard
 
+# OpenCode's plugin dependencies, preinstalled so OpenCode never installs them at
+# start: the default image's step (../default/Dockerfile and README.md, "OpenCode's
+# plugin dependencies"), repeated here because BASE_IMAGE (0.4.0) predates it. It
+# is skipped when the base already has /opt/opencode-config; delete it and
+# opencode-config/ once BASE_IMAGE is a default release that includes it.
+ARG OPENCODE_VERSION=1.19.3
+COPY opencode-config/package.json opencode-config/package-lock.json /tmp/opencode-config/
+RUN set -eux; \
+    if [ ! -e /opt/opencode-config ]; then \
+      want=$(jq -r '.packages["node_modules/@opencode-ai/plugin"].version' /tmp/opencode-config/package-lock.json); \
+      [ "$want" = "$OPENCODE_VERSION" ] && [ "$(opencode --version)" = "$OPENCODE_VERSION" ] || \
+        { echo "opencode-config/ pins @opencode-ai/plugin $want; OPENCODE_VERSION is $OPENCODE_VERSION, opencode is $(opencode --version)" >&2; exit 1; }; \
+      mv /tmp/opencode-config /opt/opencode-config; \
+      cd /opt/opencode-config; \
+      npm ci --ignore-scripts --no-update-notifier --no-fund --no-audit; \
+      rm -rf node_modules/.package-lock.json; \
+      chmod -R a+rX,go-w /opt/opencode-config; \
+      s=/etc/skel/.config/opencode; \
+      mkdir -p "$s"; \
+      cp package.json package-lock.json "$s/"; \
+      printf '%s\n' node_modules package.json package-lock.json bun.lock .gitignore > "$s/.gitignore"; \
+      ln -s /opt/opencode-config/node_modules "$s/node_modules"; \
+      cp -a /etc/skel/.config /home/agent/; \
+      chown -R -h agent:agent /home/agent/.config; \
+    fi; \
+    rm -rf /tmp/opencode-config /tmp/agent-cache /root/.npm /root/.cache
+
 # Toolchains stay outside the home; their caches and downloads go to the
 # discarded /tmp/agent-cache, like npm's and uv's in the default image, so a
 # stop never exports module caches or build outputs with the home volume.

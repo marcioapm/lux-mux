@@ -139,6 +139,24 @@ or Bun bump never reruns apt, and a Bun bump reruns nothing else:
   `ubuntu26.04` Chromium dependency table with the libraries here and
   `CHROMIUM_SONAMES` in `smoke.sh`.
 - `diff-guard.py`: copied from its source when it changes.
+- `opencode-config/`: the default image's copy, used only while `BASE_IMAGE`
+  predates OpenCode's preinstalled plugin dependencies (see below); keep it
+  identical to `../default/opencode-config/`.
+
+## OpenCode's plugin dependencies
+
+OpenCode installs `@opencode-ai/plugin` into `~/.config/opencode` on every
+start unless it is already there; in a fresh home that install stalled each
+Run's start for minutes and sometimes ran to the memory limit (the default
+image's [README](../default/README.md#opencodes-plugin-dependencies)). The
+default image now preinstalls it in `/opt/opencode-config` and seeds
+`~/.config/opencode` with a lockfile and a `node_modules` symlink. The coder
+image's `BASE_IMAGE` (0.4.0) is older, so the Dockerfile repeats that step
+after `diff-guard`, from its own `opencode-config/`; the step does nothing
+when the base already has `/opt/opencode-config`. Remove it and
+`opencode-config/` when `BASE_IMAGE` moves to a default release that has it.
+The default smoke test (run first by `smoke.sh`) fails if OpenCode would
+start the install in a fresh home.
 
 ## Tags and publishing
 
@@ -179,7 +197,8 @@ docker run --rm --network none \
   luxmux-coder:amd64 sh /smoke.sh
 ```
 
-The smoke test runs the default image's smoke test first, then, offline: every
+The smoke test runs the default image's smoke test first (which includes the
+check that OpenCode does not install its plugin dependencies at start), then, offline: every
 added tool is on the login shell's `PATH` and the LLVM tools, cmake and ninja
 start; Go, Java, Clang and the default and extra Rust toolchains are the
 pinned versions and `JAVA_HOME` holds a JDK; `bun` is the pinned version,
