@@ -80,17 +80,11 @@ RUN set -eux; \
     userdel --remove ubuntu; \
     useradd --create-home --uid 1000 --user-group --shell /bin/bash agent
 
-# OpenCode's plugin dependencies, installed here so it never installs them at run time.
-# On every start OpenCode installs @opencode-ai/plugin@<its version> into
-# ~/.config/opencode in-process (npm's Arborist) unless node_modules exists there
-# and package.json/package-lock.json declare and lock it. In a fresh home that
-# install ran in every Run, stalled the start for minutes, and in some Runs ran
-# away to the memory limit (README.md, "OpenCode's plugin dependencies").
-# opencode-config/ is the lockfile OpenCode 1.19.3 itself resolves; the build
-# fails if it is not for OPENCODE_VERSION. node_modules is root-owned under
-# /opt/opencode-config; ~/.config/opencode gets the manifest, the lock and a
-# symlink to it. lux seeds a fresh home volume from the image's /home/agent;
-# /etc/skel has the same files for other homes (and the smoke test).
+# Preinstall OpenCode's plugin dependencies into root-owned /opt/opencode-config
+# so OpenCode never installs them at Run start (README.md, "OpenCode's plugin
+# dependencies"). Seed /etc/skel and the image's /home/agent (which lux copies
+# into a fresh home volume) with the manifest, lockfile and a node_modules
+# symlink; the build fails if opencode-config/ does not match OPENCODE_VERSION.
 COPY opencode-config/package.json opencode-config/package-lock.json /opt/opencode-config/
 RUN set -eux; \
     want=$(jq -r '.packages["node_modules/@opencode-ai/plugin"].version' /opt/opencode-config/package-lock.json); \
