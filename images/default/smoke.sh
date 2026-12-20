@@ -24,6 +24,14 @@ ffprobe_csv() {
 # ~/.config/opencode, so a later test would see it in an empty home too.
 image_home=no
 [ -e /home/agent/.config/opencode ] && image_home=yes
+# Run without an empty home over /home/agent, SMOKE_IMAGE_HOME=1 requires the image's
+# own home, which lux seeds a new Run's home volume from. Copied now, before any
+# command below starts opencode in it, for the cold-start check further down.
+if [ "${SMOKE_IMAGE_HOME:-0}" = 1 ]; then
+	[ "$image_home" = yes ] || fail "SMOKE_IMAGE_HOME=1 but the image's /home/agent has no .config/opencode"
+	seed=$(mktemp -d) || fail "mktemp -d failed"
+	cp -a /home/agent/. "$seed/" || fail "copying the image's /home/agent failed"
+fi
 
 # The workload user and the home luxmux's home volume is mounted at.
 [ "$(id -un)" = agent ] || fail "workload user is $(id -un), want agent"
@@ -151,8 +159,27 @@ p=$(jq -r .version /opt/opencode-config/node_modules/@opencode-ai/plugin/package
 [ ! -w /opt/opencode-config/node_modules ] || fail "/opt/opencode-config/node_modules is writable by $(id -un)"
 # The image's own home, where lux seeds from; hidden when the smoke test mounts an empty home.
 if [ "$image_home" = yes ]; then
+	for d in /home/agent/.config /home/agent/.config/opencode; do
+		[ "$(stat -c %u:%g "$d")" = 1000:1000 ] || fail "$d is owned by $(stat -c %u:%g "$d"), want 1000:1000"
+	done
+	(: >/home/agent/.config/opencode/.smoke-write) 2>/dev/null ||
+		fail "/home/agent/.config/opencode is not writable by $(id -un)"
+	rm -f /home/agent/.config/opencode/.smoke-write
 	[ "$(readlink /home/agent/.config/opencode/node_modules)" = /opt/opencode-config/node_modules ] ||
-		fail "/home/agent/.config/opencode/node_modules is not the symlink /etc/skel has"
+		fail "/home/agent/.config/opencode/node_modules is not a symlink to /opt/opencode-config/node_modules"
+	for f in package.json package-lock.json; do
+		cmp -s "/home/agent/.config/opencode/$f" "/opt/opencode-config/$f" ||
+			fail "/home/agent/.config/opencode/$f differs from /opt/opencode-config's"
+	done
+	echo "ok: the image's /home/agent/.config/opencode is seeded"
+fi
+if [ "${SMOKE_IMAGE_HOME:-0}" = 1 ]; then
+	if oc_install_started "$seed"; then
+		fail "OpenCode started its plugin dependency install in a copy of the image's /home/agent: $(grep -m1 'dependency install' "$seed/oc.log")"
+	fi
+	[ "$OC_STATUS" = 0 ] || fail "opencode debug config in a copy of the image's /home/agent exited $OC_STATUS: $(tail -n 3 "$seed/oc.log")"
+	echo "ok: opencode starts in a copy of the image's /home/agent without installing its plugin dependencies"
+	rm -rf "$seed"
 fi
 if oc_install_started "$oc"; then
 	fail "OpenCode started its plugin dependency install in a seeded home: $(grep -m1 'dependency install' "$oc/oc.log")"

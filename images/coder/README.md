@@ -195,7 +195,14 @@ docker run --rm --network none \
   -v "$PWD/images/default/smoke.sh:/smoke-default.sh:ro" \
   -v "$PWD/images/coder/smoke.sh:/smoke.sh:ro" \
   luxmux-coder:amd64 sh /smoke.sh
+docker run --rm --network none -e SMOKE_IMAGE_HOME=1 \
+  -v "$PWD/images/default/smoke.sh:/smoke-default.sh:ro" \
+  -v "$PWD/images/coder/smoke.sh:/smoke.sh:ro" \
+  luxmux-coder:amd64 sh /smoke.sh
 ```
+
+The second run keeps the image's own `/home/agent`, which lux seeds a new
+Run's home volume from, and checks its OpenCode seed.
 
 The smoke test runs the default image's smoke test first (which includes the
 check that OpenCode does not install its plugin dependencies at start), then, offline: every

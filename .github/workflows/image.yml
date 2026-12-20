@@ -64,6 +64,12 @@ jobs:
             --tmpfs /home/agent:uid=1000,gid=1000,mode=0700 \
             -v "$PWD/images/default/smoke.sh:/smoke.sh:ro" \
             luxmux-smoke:local sh /smoke.sh
+      # The image's own /home/agent, which lux seeds a new Run's home volume from.
+      - name: Smoke test (image USER, the image's home, no network or credentials)
+        run: |
+          docker run --rm --network none -e SMOKE_IMAGE_HOME=1 \
+            -v "$PWD/images/default/smoke.sh:/smoke.sh:ro" \
+            luxmux-smoke:local sh /smoke.sh
 
   # On a v* tag, after both smoke tests pass: the only jobs that may write
   # packages. Each arch is rebuilt from build's cache and pushed by digest;

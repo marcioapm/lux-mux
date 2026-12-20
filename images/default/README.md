@@ -196,7 +196,13 @@ docker run --rm --network none \
   --tmpfs /home/agent:uid=1000,gid=1000,mode=0700 \
   -v "$PWD/images/default/smoke.sh:/smoke.sh:ro" \
   luxmux-image:amd64 sh /smoke.sh
+docker run --rm --network none -e SMOKE_IMAGE_HOME=1 \
+  -v "$PWD/images/default/smoke.sh:/smoke.sh:ro" \
+  luxmux-image:amd64 sh /smoke.sh
 ```
+
+The second run keeps the image's own `/home/agent`, which lux seeds a new
+Run's home volume from.
 
 The smoke test runs as the image's `USER`, as lux does (so no `--user`),
 with an empty home, no network and no credentials. It checks that:
@@ -211,10 +217,16 @@ with an empty home, no network and no credentials. It checks that:
 - a Python venv can be created and the login shell's locale loads;
 - OpenCode does not install its plugin dependencies: in a home copied from
   `/etc/skel` (what the image's `/home/agent` holds), `opencode debug config`
-  takes no `npm-install` lock for `~/.config/opencode`, logs no
-  `dependency install`, and writes nothing under `/opt/opencode-config`, whose
+  with a throwaway no-op local plugin (so OpenCode awaits the install before
+  it exits) exits 0, takes no `npm-install` lock for `~/.config/opencode`,
+  logs no `dependency install`, and writes nothing under `/opt/opencode-config`, whose
   `@opencode-ai/plugin` must be OpenCode's own version; as a control, in an
-  empty home it must take that lock.
+  empty home it must take that lock;
+- with `SMOKE_IMAGE_HOME=1` (no empty home mounted), the image's
+  `/home/agent/.config/opencode` is owned by and writable for uid 1000, has
+  `node_modules` → `/opt/opencode-config/node_modules` and the same
+  `package.json` and `package-lock.json`, and OpenCode in a copy of that home
+  takes no lock either.
 
 Each failing check prints `smoke: FAIL:` and what failed. For `linux/arm64`
 on an amd64 machine, the same commands work with QEMU binfmt installed.
