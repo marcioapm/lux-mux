@@ -116,11 +116,25 @@ npm cache verify >/dev/null 2>&1 || fail "npm cache $(npm config get cache) is n
 # the same files as /etc/skel): starting OpenCode there must take no npm-install lock
 # and write nothing into the read-only tree. The control, an empty home, must take
 # the lock (no network here, so that install fails), or this check proves nothing.
-# oc_install_started HOME: OpenCode's config load in HOME, then whether it started the install.
+# OpenCode starts that install in a detached fiber and a command may exit before
+# it takes the lock, so the check gives the throwaway home a no-op local plugin
+# (never in the image): with a plugin, OpenCode's bootstrap awaits the install
+# before it loads plugins (Config.waitForDependencies, OpenCode 1.19.3), so the
+# install has run, or failed offline, before opencode exits.
+# oc_install_started HOME: OpenCode's bootstrap in HOME, then whether it started the
+# install; OC_STATUS is opencode's exit status.
 oc_install_started() {
-	(cd "$1" && env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_DATA_HOME HOME="$1" \
-		timeout 30 opencode debug config --print-logs --log-level INFO >"$1/oc.out" 2>"$1/oc.log")
-	# The lock is $XDG_STATE_HOME/opencode/locks/sha1("npm-install:<dir>").lock (OpenCode 1.19.3).
+	mkdir -p "$1/.config/opencode/plugins" &&
+		echo 'export default async () => ({})' >"$1/.config/opencode/plugins/smoke-noop.js" ||
+		fail "writing the no-op plugin into $1 failed"
+	(cd "$1" && env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME HOME="$1" \
+		NPM_CONFIG_FETCH_RETRIES=0 NPM_CONFIG_FETCH_TIMEOUT=10000 \
+		timeout 60 opencode debug config --print-logs --log-level INFO >"$1/oc.out" 2>"$1/oc.log")
+	OC_STATUS=$?
+	rm -f "$1/.config/opencode/plugins/smoke-noop.js"
+	rmdir "$1/.config/opencode/plugins" 2>/dev/null
+	# The lock is $XDG_STATE_HOME/opencode/locks/sha1("npm-install:<dir>").lock, removed on
+	# release; offline the install fails and logs "background dependency install failed".
 	k=$(printf 'npm-install:%s' "$1/.config/opencode" | sha1sum | cut -d' ' -f1)
 	[ -e "$1/.local/state/opencode/locks/$k.lock" ] || grep -q 'dependency install' "$1/oc.log"
 }
@@ -143,6 +157,7 @@ fi
 if oc_install_started "$oc"; then
 	fail "OpenCode started its plugin dependency install in a seeded home: $(grep -m1 'dependency install' "$oc/oc.log")"
 fi
+[ "$OC_STATUS" = 0 ] || fail "opencode debug config in a seeded home exited $OC_STATUS: $(tail -n 3 "$oc/oc.log")"
 [ -L "$c/node_modules" ] || fail "OpenCode replaced ~/.config/opencode/node_modules"
 w=$(find /opt/opencode-config -newer "$c/package.json" 2>/dev/null | head -n 1)
 [ -z "$w" ] || fail "OpenCode wrote under /opt/opencode-config ($w)"
