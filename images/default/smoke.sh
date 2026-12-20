@@ -20,7 +20,7 @@ ffprobe_csv() {
 }
 
 out='' seed='' oc='' ctl=''
-trap 'for d in "$out" "$seed" "$oc" "$ctl"; do [ -n "$d" ] && rm -rf "$d"; done' 0
+trap 'rm -rf "$out" "$seed" "$oc" "$ctl"' 0
 
 # Whether the image's own /home/agent is visible (no empty home mounted over it),
 # recorded before anything runs opencode: opencode --version creates
