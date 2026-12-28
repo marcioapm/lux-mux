@@ -45,11 +45,24 @@ probe="$HOME/.smoke-write.$$"
 (: >"$probe") 2>/dev/null || fail "HOME $HOME is not writable by $(id -un)"
 rm -f "$probe"
 
-for tool in claude opencode codex git gh node uv rg fd espeak-ng edge-tts; do
+# The coder image runs this test on a base released before these two; it sets
+# SMOKE_OLD_BASE=1 until its BASE_IMAGE has them.
+new_agents='opencode2 agy'
+[ "${SMOKE_OLD_BASE:-0}" = 1 ] && new_agents=''
+for tool in claude opencode codex $new_agents git gh node uv rg fd espeak-ng edge-tts; do
 	v=$("$tool" --version 2>/dev/null) || fail "'$tool --version' exited non-zero"
 	[ -n "$v" ] || fail "'$tool --version' printed nothing"
+	# Both OpenCode packages have an `opencode` command: each must be its own major.
+	case "$tool $v" in
+	'opencode 1.'* | 'opencode2 '*v2.*) ;;
+	opencode*) fail "$tool is '$v', want 1.x for opencode, 2.x for opencode2" ;;
+	esac
 	echo "ok: $tool --version"
 done
+# A directory left in /tmp by a root build step is one the agents cannot write to.
+d=$(find /tmp -mindepth 1 -type d -user root 2>/dev/null | head -n 1)
+[ -z "$d" ] || fail "$d belongs to root"
+echo "ok: no root-owned directory in /tmp"
 run ffprobe -version
 run bash -lc true
 
@@ -106,7 +119,7 @@ locale_errors=$(bash -lc locale 2>&1 >/dev/null) || fail "login locale exited no
 echo "ok: login locale"
 
 # luxmux starts `bash -l`: the agents must stay on its PATH.
-for a in claude opencode codex ffmpeg edge-tts; do
+for a in claude opencode codex $new_agents ffmpeg edge-tts; do
 	bash -lc "command -v $a" >/dev/null 2>&1 || fail "$a is not on the login shell's PATH"
 done
 
@@ -124,7 +137,7 @@ npm cache verify >/dev/null 2>&1 || fail "npm cache $(npm config get cache) is n
 # OpenCode must not install its plugin dependencies at start (README.md, "OpenCode's
 # plugin dependencies"). Because OpenCode starts the install in a detached fiber,
 # oc_install_started drops a throwaway no-op plugin into HOME so bootstrap awaits
-# the install before exiting (Config.waitForDependencies, OpenCode 1.19.3). An empty
+# the install before exiting (Config.waitForDependencies, OpenCode 1.19.6). An empty
 # home acts as a control and must start the install (failing offline), or the check
 # is blind. OC_STATUS records opencode's exit status.
 oc_install_started() {

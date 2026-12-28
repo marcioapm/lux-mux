@@ -2,23 +2,27 @@
 
 `ghcr.io/marcioapm/luxmux` is the image luxmux's built-in profile runs: a
 login shell with the usual development tools, video and speech tools and
-three coding agents preinstalled, for `linux/amd64` and `linux/arm64`.
+five coding agents preinstalled, for `linux/amd64` and `linux/arm64`.
 
 | | |
 | --- | --- |
 | Base | `ubuntu:26.04`, pinned by digest (`UBUNTU_DIGEST`) |
-| Agents | Claude Code `2.1.302`, OpenCode `1.19.3`, Codex `0.163.0` |
-| Runtimes | Node.js `26.12.0`, Python 3.14 with `python3-venv`, uv `0.13.1` |
+| Agents | Claude Code `2.1.358`, OpenCode `1.19.6` (`opencode`) and `2.6.7` (`opencode2`), Codex `0.180.0`, Antigravity CLI `1.6.4` (`agy`) |
+| Runtimes | Node.js `26.15.1`, Python 3.14 with `python3-venv`, uv `0.14.0` |
 | Tools | bash, git, gh, curl, openssh-client, ripgrep, fd, jq, less, vim, nano, zip/unzip, xz, procps, iproute2, build-essential, pkgconf |
-| Video and speech | ffmpeg and ffprobe (with `libx264`, `drawtext`, `subtitles`/`ass`, `overlay`), `fonts-dejavu-core`, espeak-ng, edge-tts `7.3.1` |
+| Video and speech | ffmpeg and ffprobe (with `libx264`, `drawtext`, `subtitles`/`ass`, `overlay`), `fonts-dejavu-core`, espeak-ng, edge-tts `7.4.3` |
 | Locales | `C.UTF-8`, `en_US.UTF-8` (the default), tzdata |
 | User | `agent`, uid/gid 1000, home `/home/agent` |
 
 Every version is a build `ARG` in the [Dockerfile](Dockerfile). Node and uv
 come from their official release archives and gh from GitHub's apt
-repository; each download is checked against a sha256 pinned there. The agents
+repository; each download is checked against a hash pinned there. agy is
+Google's release archive, checked the same way, in `/usr/local/bin`; its
+installer only ever takes the latest release. The other agents
 are installed with `npm install --global`, as each vendor documents, into
-`/opt/npm` (on `PATH`). ffmpeg, espeak-ng and the fonts are Ubuntu packages;
+`/opt/npm` (on `PATH`), except OpenCode 2: its package also has an `opencode`
+command, so it is in `/opt/opencode2`, with only `opencode2` linked into
+`/opt/npm/bin`. On amd64 both OpenCodes need a CPU with AVX2. ffmpeg, espeak-ng and the fonts are Ubuntu packages;
 edge-tts is a `uv tool` venv in `/opt/uv-tools` with `edge-tts` and
 `edge-playback` in `/usr/local/bin`. edge-tts needs network access to
 Microsoft's speech service (and that host in the profile's `egress`);
@@ -36,7 +40,8 @@ espeak-ng is the offline fallback.
   `~/.codex`, `~/.local/share/opencode`, `~/.config/gh` and shell history
   survive a move to another host. lux hands a fresh volume's root to the
   workload user.
-- **The CLIs are outside the home.** `/opt/npm` and `/opt/uv-tools` belong
+- **The CLIs are outside the home.** `/opt/npm`, `/opt/opencode2`,
+  `/opt/uv-tools` and `/usr/local/bin/agy` belong
   to the image, so an empty or restored home never loses or shadows them.
   They are root-owned and `agent` has no `sudo`, so a plain
   `npm install -g` fails with `EACCES`; install global packages into the
@@ -74,7 +79,7 @@ espeak-ng is the offline fallback.
 
 ## OpenCode's plugin dependencies
 
-On every start OpenCode (1.19.3) installs `@opencode-ai/plugin@<its version>`
+On every start OpenCode (1.19.6) installs `@opencode-ai/plugin@<its version>`
 into `~/.config/opencode`, in its own process with npm's installer, unless
 `node_modules` exists there and `package-lock.json` locks that package. No
 setting or environment variable turns this off, and `OPENCODE_CONFIG_DIR` adds
@@ -135,7 +140,8 @@ and a profile's `env` can override any of them:
 | Agent | Setting |
 | --- | --- |
 | Claude Code | `DISABLE_AUTOUPDATER=1`, `DISABLE_TELEMETRY=1`, `DISABLE_ERROR_REPORTING=1` |
-| OpenCode | `OPENCODE_DISABLE_AUTOUPDATE=true` |
+| OpenCode 1 and 2 | `OPENCODE_DISABLE_AUTOUPDATE=true` |
+| Antigravity | `AGY_CLI_DISABLE_AUTO_UPDATE=1` (undocumented; with it, agy 1.6.4 no longer contacts its update server) |
 | Codex | `/etc/codex/config.toml` (the system layer): `check_for_update_on_startup = false`, `analytics.enabled = false`, `feedback.enabled = false` |
 
 ## Tags and publishing
@@ -185,6 +191,9 @@ Bump the `ARG`s in the Dockerfile:
 - `CLAUDE_CODE_VERSION`, `OPENCODE_VERSION`, `CODEX_VERSION`:
   `npm view <package> version`. An `OPENCODE_VERSION` bump also regenerates
   `opencode-config/` (see "OpenCode's plugin dependencies").
+- `OPENCODE2_VERSION`: `npm view @opencode/cli version`.
+- `AGY_RELEASE` and its hashes: the `url` and `sha512` in the manifests named
+  in the Dockerfile.
 - `EDGE_TTS_VERSION`: `info.version` in `https://pypi.org/pypi/edge-tts/json`.
 - `GH_KEYRING_SHA256` only when GitHub rotates its apt key.
 
@@ -209,8 +218,9 @@ with an empty home, no network and no credentials. It checks that:
 
 - the user is `agent` (uid 1000) and `HOME` is a writable `/home/agent`, the
   path luxmux's home volume is mounted at;
-- every agent and tool starts (the CLIs must also print a version), and the
-  login shell's Node is 26.x;
+- every agent and tool starts (the CLIs must also print a version),
+  `opencode` is 1.x and `opencode2` 2.x, and the login shell's Node is 26.x;
+- no build step left a root-owned directory in `/tmp`;
 - ffmpeg has `libx264` and the `drawtext`, `subtitles`, `ass` and `overlay`
   filters, and a one-second drawtext render to H.264 decodes to 25 frames;
 - an espeak-ng WAV is PCM and lasts at least 0.5 s;
@@ -228,8 +238,8 @@ Each failing check prints `smoke: FAIL:` and what failed. For `linux/arm64`
 on an amd64 machine, the same commands work with QEMU binfmt installed.
 
 Size at the versions above, measured as gzip of `docker save` (close to the
-registry's compressed layers): amd64 about 828 MB (2.22 GB unpacked), arm64
-about 801 MB (2.15 GB unpacked). Most of it is the three agents' native
-binaries (Codex alone ships about 410 MB unpacked) and the ffmpeg package's
+registry's compressed layers): amd64 about 1.2 GB (3.1 GB unpacked). Most of
+it is the five agents' native binaries (agy alone is about 377 MB unpacked,
+OpenCode 2 about 271 MB) and the ffmpeg package's
 hard dependencies, which include SDL, Mesa and LLVM (about 180 MB unpacked
 for `libllvm21` and `mesa-libgallium`).

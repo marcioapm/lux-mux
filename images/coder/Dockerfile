@@ -37,7 +37,8 @@ RUN set -eux; \
       "libc++-${LLVM_MAJOR}-dev" "libc++abi-${LLVM_MAJOR}-dev" \
       cmake ninja-build libssl-dev; \
     apt-get clean; \
-    rm -rf /var/lib/apt/lists/*; \
+    # The JDK's install runs java as root, which leaves /tmp/hsperfdata_root.
+    rm -rf /var/lib/apt/lists/* /tmp/hsperfdata_root; \
     # Unversioned names for the newest LLVM; cc and c++ stay GCC (build-essential).
     for t in clang clang++ clang-cpp lld ld.lld llvm-ar llvm-nm llvm-objdump llvm-symbolizer clang-format clang-tidy clangd; do \
       ln -s "/usr/bin/${t}-${LLVM_MAJOR}" "/usr/local/bin/${t}"; \
