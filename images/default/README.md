@@ -20,7 +20,9 @@ repository; each download is checked against a hash pinned there. agy is
 Google's release archive, checked the same way, in `/usr/local/bin`; its
 installer only ever takes the latest release. The other agents
 are installed with `npm install --global`, as each vendor documents, into
-`/opt/npm` (on `PATH`). ffmpeg, espeak-ng and the fonts are Ubuntu packages;
+`/opt/npm` (on `PATH`), except OpenCode 2: its package also has an `opencode`
+command, so it is in `/opt/opencode2`, with only `opencode2` linked into
+`/opt/npm/bin`. On amd64 both OpenCodes need a CPU with AVX2. ffmpeg, espeak-ng and the fonts are Ubuntu packages;
 edge-tts is a `uv tool` venv in `/opt/uv-tools` with `edge-tts` and
 `edge-playback` in `/usr/local/bin`. edge-tts needs network access to
 Microsoft's speech service (and that host in the profile's `egress`);
@@ -188,6 +190,9 @@ Bump the `ARG`s in the Dockerfile:
 - `CLAUDE_CODE_VERSION`, `OPENCODE_VERSION`, `CODEX_VERSION`:
   `npm view <package> version`. An `OPENCODE_VERSION` bump also regenerates
   `opencode-config/` (see "OpenCode's plugin dependencies").
+- `OPENCODE2_VERSION`: `npm view @opencode/cli version`.
+- `AGY_RELEASE` and its hashes: the `url` and `sha512` in the manifests named
+  in the Dockerfile.
 - `EDGE_TTS_VERSION`: `info.version` in `https://pypi.org/pypi/edge-tts/json`.
 - `GH_KEYRING_SHA256` only when GitHub rotates its apt key.
 
@@ -231,8 +236,8 @@ Each failing check prints `smoke: FAIL:` and what failed. For `linux/arm64`
 on an amd64 machine, the same commands work with QEMU binfmt installed.
 
 Size at the versions above, measured as gzip of `docker save` (close to the
-registry's compressed layers): amd64 about 828 MB (2.22 GB unpacked), arm64
-about 801 MB (2.15 GB unpacked). Most of it is the three agents' native
-binaries (Codex alone ships about 410 MB unpacked) and the ffmpeg package's
+registry's compressed layers): amd64 about 1.2 GB (3.1 GB unpacked). Most of
+it is the five agents' native binaries (agy alone is about 377 MB unpacked,
+OpenCode 2 about 271 MB) and the ffmpeg package's
 hard dependencies, which include SDL, Mesa and LLVM (about 180 MB unpacked
 for `libllvm21` and `mesa-libgallium`).

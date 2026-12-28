@@ -70,6 +70,9 @@ if [ -n "$new_agents" ]; then
 	*) fail "opencode2 is '$(opencode2 --version 2>/dev/null)', want 2.x" ;;
 	esac
 fi
+# OpenCode's scratch directory: one left by a root build step would be unwritable.
+[ -w /tmp/opencode ] || fail "/tmp/opencode is not writable by $(id -un)"
+echo "ok: /tmp/opencode is writable"
 run ffprobe -version
 run bash -lc true
 

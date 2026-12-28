@@ -21,6 +21,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     NPM_CONFIG_PREFIX=/opt/npm \
     PATH=/opt/npm/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
+# Any new value reruns the layer below, and so its upgrade: image.yml passes one
+# per release run, so that a release never reuses an old cached apt layer.
+ARG APT_REFRESH=
 RUN set -eux; \
     apt-get update; \
     # Fixes Ubuntu released after the pinned base image was built.
@@ -95,7 +98,11 @@ RUN set -eux; \
     for d in "$oc"/node_modules/@opencode/cli-linux-*; do \
       [ "$d/bin/opencode" -ef "$oc/bin/opencode.exe" ] || rm -rf "$d"; \
     done; \
-    rm -rf /root/.npm /tmp/node-compile-cache
+    # The postinstall runs opencode as root, which leaves OpenCode's scratch
+    # directory unwritable to the workload user, and a copy of a Bun library.
+    rm -rf /root/.npm /tmp/node-compile-cache /tmp/opencode /tmp/.bun-* \
+      /root/.cache/opencode /root/.config/opencode \
+      /root/.local/share/opencode /root/.local/state/opencode
 
 # The Antigravity CLI (agy): one native binary. Its installer always takes the
 # latest release; this is the archive it would download. Release and sha512:

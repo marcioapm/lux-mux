@@ -54,7 +54,9 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           load: true
           tags: luxmux-smoke:local
-          build-args: VERSION=${{ steps.version.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            APT_REFRESH=${{ github.ref_type == 'tag' && github.run_id || '' }}
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
       # No --user: lux runs the image's USER, so the smoke test does too.
@@ -108,7 +110,9 @@ jobs:
           context: images/default
           platforms: linux/${{ matrix.arch }}
           outputs: type=image,name=ghcr.io/marcioapm/luxmux,push-by-digest=true,name-canonical=true,push=true
-          build-args: VERSION=${{ steps.version.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            APT_REFRESH=${{ github.ref_type == 'tag' && github.run_id || '' }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=image-${{ matrix.arch }}
