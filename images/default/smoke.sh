@@ -45,11 +45,7 @@ probe="$HOME/.smoke-write.$$"
 (: >"$probe") 2>/dev/null || fail "HOME $HOME is not writable by $(id -un)"
 rm -f "$probe"
 
-# The coder image runs this test on a base released before these two; it sets
-# SMOKE_OLD_BASE=1 until its BASE_IMAGE has them.
-new_agents='opencode2 agy'
-[ "${SMOKE_OLD_BASE:-0}" = 1 ] && new_agents=''
-for tool in claude opencode codex $new_agents git gh node uv rg fd espeak-ng edge-tts; do
+for tool in claude opencode codex opencode2 agy git gh node uv rg fd espeak-ng edge-tts; do
 	v=$("$tool" --version 2>/dev/null) || fail "'$tool --version' exited non-zero"
 	[ -n "$v" ] || fail "'$tool --version' printed nothing"
 	# Both OpenCode packages have an `opencode` command: each must be its own major.
@@ -119,7 +115,7 @@ locale_errors=$(bash -lc locale 2>&1 >/dev/null) || fail "login locale exited no
 echo "ok: login locale"
 
 # luxmux starts `bash -l`: the agents must stay on its PATH.
-for a in claude opencode codex $new_agents ffmpeg edge-tts; do
+for a in claude opencode codex opencode2 agy ffmpeg edge-tts; do
 	bash -lc "command -v $a" >/dev/null 2>&1 || fail "$a is not on the login shell's PATH"
 done
 
