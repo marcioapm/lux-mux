@@ -22,8 +22,7 @@ fail() {
 	exit 1
 }
 
-# BASE_IMAGE (0.4.0) predates OpenCode 2 and agy: drop SMOKE_OLD_BASE when it has them.
-SMOKE_OLD_BASE=1 sh /smoke-default.sh || fail "the default image's smoke test failed"
+sh /smoke-default.sh || fail "the default image's smoke test failed"
 
 for tool in go java javac rustc cargo rustup bun bunx clang clang++ ld.lld clang-format clang-tidy clangd cmake ninja diff-guard; do
 	command -v "$tool" >/dev/null 2>&1 || fail "$tool is not on PATH"

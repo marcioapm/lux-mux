@@ -3,13 +3,13 @@
 `ghcr.io/marcioapm/luxmux:coder` is the [default image](../default/README.md)
 plus the toolchains coding agents build and test with. It is built `FROM`
 the default image pinned by digest, so it has everything that one has (the
-three agents, Node, Python/uv, gh, ffmpeg, …) and luxmux treats it the same
+five agents, Node, Python/uv, gh, ffmpeg, …) and luxmux treats it the same
 way: it is the `ghcr.io/marcioapm/luxmux` repository, so its Runs get the
 `/home/agent` state volume.
 
 | | |
 | --- | --- |
-| Base | `ghcr.io/marcioapm/luxmux:0.4.0`, pinned by digest (`BASE_IMAGE`) |
+| Base | `ghcr.io/marcioapm/luxmux:0.5.0`, pinned by digest (`BASE_IMAGE`) |
 | Go | `1.27.3` from go.dev, in `/usr/local/go`; `GOTOOLCHAIN=local` |
 | Java | OpenJDK `25` (Ubuntu's `openjdk-25-jdk-headless`); Gradle comes from each repository's wrapper |
 | Rust | rustup `1.29.1` in `/opt/cargo`, default toolchain `1.99.1`, plus `1.94.0` preinstalled (`RUST_EXTRA_TOOLCHAINS`), each with rustfmt and clippy |
@@ -139,20 +139,6 @@ or Bun bump never reruns apt, and a Bun bump reruns nothing else:
   `ubuntu26.04` Chromium dependency table with the libraries here and
   `CHROMIUM_SONAMES` in `smoke.sh`.
 - `diff-guard.py`: copied from its source when it changes.
-- `opencode-config/`: the default image's copy, used only while `BASE_IMAGE`
-  predates OpenCode's preinstalled plugin dependencies (see below); it must
-  match the OpenCode version in `BASE_IMAGE`, not the default image's newest.
-
-## OpenCode's plugin dependencies
-
-The default image preinstalls `@opencode-ai/plugin` in `/opt/opencode-config`
-and seeds `~/.config/opencode` so OpenCode never installs it on Run start
-(see the default image's
-[README](../default/README.md#opencodes-plugin-dependencies)). Because this
-image's `BASE_IMAGE` (0.4.0) predates that change, the Dockerfile repeats the
-step after `diff-guard` using its own `opencode-config/`, skipping it when
-`/opt/opencode-config` already exists. Remove both when `BASE_IMAGE` moves to
-a default release that includes it.
 
 ## Tags and publishing
 
@@ -261,7 +247,5 @@ fuse-overlayfs is asserted. It ends in `FALLBACK DEMO PASS`, not
 which then needs `ALPINE_ID` and `PG_ID` (see its header), where the outer
 container has no egress.
 
-Size at `coder-0.2.0`, amd64: about 4.9 GB unpacked, 2.7 GB more than
-the default image (mostly LLVM, the two Rust toolchains and the JDK; Podman
-and the CLI tools are 175 MB of it). `coder-0.3.0` adds about 85 MB (arm64:
-Bun 79 MB, the browser libraries 5 MB).
+Size on the `0.5.0` base, amd64: about 5.8 GB unpacked, 2.7 GB more than the
+default image (mostly LLVM, the two Rust toolchains and the JDK).
