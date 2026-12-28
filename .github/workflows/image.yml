@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Reruns the Dockerfile's apt layer: on main, so that a broken package fails
+  # there first, and on release tags. Pull requests reuse the cached layer.
+  APT_REFRESH: ${{ github.event_name != 'pull_request' && github.run_id || '' }}
+
 jobs:
   # One job per architecture on its native runner (no QEMU). Every event
   # builds and smoke-tests here, with read-only permissions.
@@ -56,7 +61,7 @@ jobs:
           tags: luxmux-smoke:local
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
-            APT_REFRESH=${{ github.ref_type == 'tag' && github.run_id || '' }}
+            APT_REFRESH=${{ env.APT_REFRESH }}
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
       # No --user: lux runs the image's USER, so the smoke test does too.
@@ -112,7 +117,7 @@ jobs:
           outputs: type=image,name=ghcr.io/marcioapm/luxmux,push-by-digest=true,name-canonical=true,push=true
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
-            APT_REFRESH=${{ github.ref_type == 'tag' && github.run_id || '' }}
+            APT_REFRESH=${{ env.APT_REFRESH }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=image-${{ matrix.arch }}

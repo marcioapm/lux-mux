@@ -45,34 +45,24 @@ probe="$HOME/.smoke-write.$$"
 (: >"$probe") 2>/dev/null || fail "HOME $HOME is not writable by $(id -un)"
 rm -f "$probe"
 
-for tool in claude opencode codex git gh node uv rg fd espeak-ng edge-tts; do
-	v=$("$tool" --version 2>/dev/null) || fail "'$tool --version' exited non-zero"
-	[ -n "$v" ] || fail "'$tool --version' printed nothing"
-	echo "ok: $tool --version"
-done
 # The coder image runs this test on a base released before these two; it sets
 # SMOKE_OLD_BASE=1 until its BASE_IMAGE has them.
 new_agents='opencode2 agy'
 [ "${SMOKE_OLD_BASE:-0}" = 1 ] && new_agents=''
-for tool in $new_agents; do
+for tool in claude opencode codex $new_agents git gh node uv rg fd espeak-ng edge-tts; do
 	v=$("$tool" --version 2>/dev/null) || fail "'$tool --version' exited non-zero"
 	[ -n "$v" ] || fail "'$tool --version' printed nothing"
+	# Both OpenCode packages have an `opencode` command: each must be its own major.
+	case "$tool $v" in
+	'opencode 1.'* | 'opencode2 '*v2.*) ;;
+	opencode*) fail "$tool is '$v', want 1.x for opencode, 2.x for opencode2" ;;
+	esac
 	echo "ok: $tool --version"
 done
-# Both OpenCode packages have an `opencode` bin: opencode must stay 1.x.
-case "$(opencode --version 2>/dev/null)" in
-1.*) echo "ok: opencode is 1.x" ;;
-*) fail "opencode is '$(opencode --version 2>/dev/null)', want 1.x" ;;
-esac
-if [ -n "$new_agents" ]; then
-	case "$(opencode2 --version 2>/dev/null)" in
-	*v2.*) echo "ok: opencode2 is 2.x" ;;
-	*) fail "opencode2 is '$(opencode2 --version 2>/dev/null)', want 2.x" ;;
-	esac
-fi
-# OpenCode's scratch directory: one left by a root build step would be unwritable.
-[ -w /tmp/opencode ] || fail "/tmp/opencode is not writable by $(id -un)"
-echo "ok: /tmp/opencode is writable"
+# A directory left in /tmp by a root build step is one the agents cannot write to.
+d=$(find /tmp -mindepth 1 -type d -user root 2>/dev/null | head -n 1)
+[ -z "$d" ] || fail "$d belongs to root"
+echo "ok: no root-owned directory in /tmp"
 run ffprobe -version
 run bash -lc true
 

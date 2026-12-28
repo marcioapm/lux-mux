@@ -140,8 +140,8 @@ or Bun bump never reruns apt, and a Bun bump reruns nothing else:
   `CHROMIUM_SONAMES` in `smoke.sh`.
 - `diff-guard.py`: copied from its source when it changes.
 - `opencode-config/`: the default image's copy, used only while `BASE_IMAGE`
-  predates OpenCode's preinstalled plugin dependencies (see below); keep it
-  identical to `../default/opencode-config/`.
+  predates OpenCode's preinstalled plugin dependencies (see below); it must
+  match the OpenCode version in `BASE_IMAGE`, not the default image's newest.
 
 ## OpenCode's plugin dependencies
 

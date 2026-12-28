@@ -40,7 +40,8 @@ espeak-ng is the offline fallback.
   `~/.codex`, `~/.local/share/opencode`, `~/.config/gh` and shell history
   survive a move to another host. lux hands a fresh volume's root to the
   workload user.
-- **The CLIs are outside the home.** `/opt/npm` and `/opt/uv-tools` belong
+- **The CLIs are outside the home.** `/opt/npm`, `/opt/opencode2`,
+  `/opt/uv-tools` and `/usr/local/bin/agy` belong
   to the image, so an empty or restored home never loses or shadows them.
   They are root-owned and `agent` has no `sudo`, so a plain
   `npm install -g` fails with `EACCES`; install global packages into the
@@ -217,8 +218,9 @@ with an empty home, no network and no credentials. It checks that:
 
 - the user is `agent` (uid 1000) and `HOME` is a writable `/home/agent`, the
   path luxmux's home volume is mounted at;
-- every agent and tool starts (the CLIs must also print a version), and the
-  login shell's Node is 26.x;
+- every agent and tool starts (the CLIs must also print a version),
+  `opencode` is 1.x and `opencode2` 2.x, and the login shell's Node is 26.x;
+- no build step left a root-owned directory in `/tmp`;
 - ffmpeg has `libx264` and the `drawtext`, `subtitles`, `ass` and `overlay`
   filters, and a one-second drawtext render to H.264 decodes to 25 frames;
 - an espeak-ng WAV is PCM and lasts at least 0.5 s;

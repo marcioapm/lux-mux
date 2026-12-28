@@ -22,7 +22,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/opt/npm/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Any new value reruns the layer below, and so its upgrade: image.yml passes one
-# per release run, so that a release never reuses an old cached apt layer.
+# per run on main and on release tags, which never reuse an old cached layer.
 ARG APT_REFRESH=
 RUN set -eux; \
     apt-get update; \
@@ -71,7 +71,7 @@ RUN set -eux; \
       "opencode-ai@${OPENCODE_VERSION}" \
       "@openai/codex@${CODEX_VERSION}"; \
     npm cache clean --force; \
-    rm -rf /root/.npm /tmp/node-compile-cache /tmp/opencode \
+    rm -rf /root/.npm /tmp/node-compile-cache /tmp/opencode /tmp/.bun-* \
       /root/.cache/opencode /root/.config/opencode \
       /root/.local/share/opencode /root/.local/state/opencode; \
     # opencode-ai's postinstall links the variant it selected into bin/; the others are never run.
