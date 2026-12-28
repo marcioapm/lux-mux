@@ -50,6 +50,26 @@ for tool in claude opencode codex git gh node uv rg fd espeak-ng edge-tts; do
 	[ -n "$v" ] || fail "'$tool --version' printed nothing"
 	echo "ok: $tool --version"
 done
+# The coder image runs this test on a base released before these two; it sets
+# SMOKE_OLD_BASE=1 until its BASE_IMAGE has them.
+new_agents='opencode2 agy'
+[ "${SMOKE_OLD_BASE:-0}" = 1 ] && new_agents=''
+for tool in $new_agents; do
+	v=$("$tool" --version 2>/dev/null) || fail "'$tool --version' exited non-zero"
+	[ -n "$v" ] || fail "'$tool --version' printed nothing"
+	echo "ok: $tool --version"
+done
+# Both OpenCode packages have an `opencode` bin: opencode must stay 1.x.
+case "$(opencode --version 2>/dev/null)" in
+1.*) echo "ok: opencode is 1.x" ;;
+*) fail "opencode is '$(opencode --version 2>/dev/null)', want 1.x" ;;
+esac
+if [ -n "$new_agents" ]; then
+	case "$(opencode2 --version 2>/dev/null)" in
+	*v2.*) echo "ok: opencode2 is 2.x" ;;
+	*) fail "opencode2 is '$(opencode2 --version 2>/dev/null)', want 2.x" ;;
+	esac
+fi
 run ffprobe -version
 run bash -lc true
 
@@ -106,7 +126,7 @@ locale_errors=$(bash -lc locale 2>&1 >/dev/null) || fail "login locale exited no
 echo "ok: login locale"
 
 # luxmux starts `bash -l`: the agents must stay on its PATH.
-for a in claude opencode codex ffmpeg edge-tts; do
+for a in claude opencode codex $new_agents ffmpeg edge-tts; do
 	bash -lc "command -v $a" >/dev/null 2>&1 || fail "$a is not on the login shell's PATH"
 done
 
@@ -124,7 +144,7 @@ npm cache verify >/dev/null 2>&1 || fail "npm cache $(npm config get cache) is n
 # OpenCode must not install its plugin dependencies at start (README.md, "OpenCode's
 # plugin dependencies"). Because OpenCode starts the install in a detached fiber,
 # oc_install_started drops a throwaway no-op plugin into HOME so bootstrap awaits
-# the install before exiting (Config.waitForDependencies, OpenCode 1.19.3). An empty
+# the install before exiting (Config.waitForDependencies, OpenCode 1.19.6). An empty
 # home acts as a control and must start the install (failing offline), or the check
 # is blind. OC_STATUS records opencode's exit status.
 oc_install_started() {

@@ -2,21 +2,23 @@
 
 `ghcr.io/marcioapm/luxmux` is the image luxmux's built-in profile runs: a
 login shell with the usual development tools, video and speech tools and
-three coding agents preinstalled, for `linux/amd64` and `linux/arm64`.
+five coding agents preinstalled, for `linux/amd64` and `linux/arm64`.
 
 | | |
 | --- | --- |
 | Base | `ubuntu:26.04`, pinned by digest (`UBUNTU_DIGEST`) |
-| Agents | Claude Code `2.1.302`, OpenCode `1.19.3`, Codex `0.163.0` |
-| Runtimes | Node.js `26.12.0`, Python 3.14 with `python3-venv`, uv `0.13.1` |
+| Agents | Claude Code `2.1.358`, OpenCode `1.19.6` (`opencode`) and `2.6.7` (`opencode2`), Codex `0.180.0`, Antigravity CLI `1.6.4` (`agy`) |
+| Runtimes | Node.js `26.15.1`, Python 3.14 with `python3-venv`, uv `0.14.0` |
 | Tools | bash, git, gh, curl, openssh-client, ripgrep, fd, jq, less, vim, nano, zip/unzip, xz, procps, iproute2, build-essential, pkgconf |
-| Video and speech | ffmpeg and ffprobe (with `libx264`, `drawtext`, `subtitles`/`ass`, `overlay`), `fonts-dejavu-core`, espeak-ng, edge-tts `7.3.1` |
+| Video and speech | ffmpeg and ffprobe (with `libx264`, `drawtext`, `subtitles`/`ass`, `overlay`), `fonts-dejavu-core`, espeak-ng, edge-tts `7.4.3` |
 | Locales | `C.UTF-8`, `en_US.UTF-8` (the default), tzdata |
 | User | `agent`, uid/gid 1000, home `/home/agent` |
 
 Every version is a build `ARG` in the [Dockerfile](Dockerfile). Node and uv
 come from their official release archives and gh from GitHub's apt
-repository; each download is checked against a sha256 pinned there. The agents
+repository; each download is checked against a hash pinned there. agy is
+Google's release archive, checked the same way, in `/usr/local/bin`; its
+installer only ever takes the latest release. The other agents
 are installed with `npm install --global`, as each vendor documents, into
 `/opt/npm` (on `PATH`). ffmpeg, espeak-ng and the fonts are Ubuntu packages;
 edge-tts is a `uv tool` venv in `/opt/uv-tools` with `edge-tts` and
@@ -74,7 +76,7 @@ espeak-ng is the offline fallback.
 
 ## OpenCode's plugin dependencies
 
-On every start OpenCode (1.19.3) installs `@opencode-ai/plugin@<its version>`
+On every start OpenCode (1.19.6) installs `@opencode-ai/plugin@<its version>`
 into `~/.config/opencode`, in its own process with npm's installer, unless
 `node_modules` exists there and `package-lock.json` locks that package. No
 setting or environment variable turns this off, and `OPENCODE_CONFIG_DIR` adds
@@ -135,7 +137,8 @@ and a profile's `env` can override any of them:
 | Agent | Setting |
 | --- | --- |
 | Claude Code | `DISABLE_AUTOUPDATER=1`, `DISABLE_TELEMETRY=1`, `DISABLE_ERROR_REPORTING=1` |
-| OpenCode | `OPENCODE_DISABLE_AUTOUPDATE=true` |
+| OpenCode 1 and 2 | `OPENCODE_DISABLE_AUTOUPDATE=true` |
+| Antigravity | `AGY_CLI_DISABLE_AUTO_UPDATE=1` (undocumented; with it, agy 1.6.4 no longer contacts its update server) |
 | Codex | `/etc/codex/config.toml` (the system layer): `check_for_update_on_startup = false`, `analytics.enabled = false`, `feedback.enabled = false` |
 
 ## Tags and publishing
